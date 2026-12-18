@@ -224,11 +224,16 @@
     // Remember only the previous snapshot; a new alert briefly highlights its destination.
     let alertTimes = null;
     const flashes = new Map();
-    let pinch0 = null, raf = 0;
+    let pinch0 = null, raf = 0, animTimer = 0;
+    // 흐름·펄스 애니메이션은 초당 10장이면 충분하다. 매 프레임마다 지구본 전체(나라 경계 포함)를
+    // 다시 그리므로 60장이면 브라우저 CPU 를 크게 쓴다. 창이 가려져 있으면 아예 멈춘다.
+    const ANIM_MS = 100;
+    const stopFrames = () => { cancelAnimationFrame(raf); clearTimeout(animTimer); raf = 0; animTimer = 0; };
     let paused = false, touchStart = null;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const animate = () => !opts.static && !paused && !reducedMotion.matches;
-    reducedMotion.addEventListener("change", () => { cancelAnimationFrame(raf); raf = 0; redraw(); });
+    reducedMotion.addEventListener("change", () => { stopFrames(); redraw(); });
+    document.addEventListener("visibilitychange", () => { stopFrames(); redraw(); });
     let hover = null;
     const tip = document.createElement("div");
     tip.setAttribute("role", "tooltip");
@@ -419,9 +424,10 @@
         }
       }
       showDetail();
-      if (animate()) raf = requestAnimationFrame(draw);   // 점선 흐름·펄스 애니메이션
+      if (animate() && !document.hidden)                  // 점선 흐름·펄스 애니메이션 (초당 10장)
+        animTimer = setTimeout(() => { animTimer = 0; raf = requestAnimationFrame(draw); }, ANIM_MS);
     }
-    function redraw() { if (!raf) raf = requestAnimationFrame(draw); }
+    function redraw() { if (!raf) { clearTimeout(animTimer); animTimer = 0; raf = requestAnimationFrame(draw); } }
 
     // ---- 조작: 드래그 회전, 휠·핀치 확대, 더블클릭 원위치
     const clampLat = v => Math.max(-85, Math.min(85, v));
@@ -473,7 +479,7 @@
     const api = {
       pause(value) {
         if(paused === value) return;
-        paused = value; cancelAnimationFrame(raf); raf = 0; redraw();
+        paused = value; stopFrames(); redraw();
       },
       update(geo) {
         const next = new Map();
